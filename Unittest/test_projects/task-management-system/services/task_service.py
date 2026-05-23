@@ -20,25 +20,27 @@ class TaskService:
             db_path (str): Path to the SQLite database file
         """
         self.db_path = db_path
+        # Keep a persistent connection so ":memory:" DBs survive across service calls.
+        self._conn = sqlite3.connect(self.db_path)
+        self._closed = False
         # Initialize database immediately upon creation
         self._init_db()
         
     def _init_db(self) -> None:
         """Initialize the database with required tables."""
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
-                CREATE TABLE IF NOT EXISTS tasks (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    title TEXT NOT NULL,
-                    description TEXT,
-                    status TEXT NOT NULL,
-                    due_date TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-            """)
-            # Ensure the changes are committed
-            conn.commit()
+        self._conn.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                description TEXT,
+                status TEXT NOT NULL,
+                due_date TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        # Ensure the changes are committed
+        self._conn.commit()
             
     def create_task(self, task: Task) -> Task:
         """
@@ -50,24 +52,23 @@ class TaskService:
         Returns:
             Task: Created task with assigned ID
         """
-        with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                INSERT INTO tasks (title, description, status, due_date, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (
-                task.title,
-                task.description,
-                task.status.value,
-                task.due_date.isoformat(),
-                task.created_at.isoformat(),
-                task.updated_at.isoformat()
-            ))
-            task.id = cursor.lastrowid
-            # Ensure the transaction is committed
-            conn.commit()
-            logger.info(f"Created task with ID: {task.id}")
-            return task
+        cursor = self._conn.cursor()
+        cursor.execute("""
+            INSERT INTO tasks (title, description, status, due_date, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (
+            task.title,
+            task.description,
+            task.status.value,
+            task.due_date.isoformat(),
+            task.created_at.isoformat(),
+            task.updated_at.isoformat()
+        ))
+        task.id = cursor.lastrowid
+        # Ensure the transaction is committed
+        self._conn.commit()
+        logger.info(f"Created task with ID: {task.id}")
+        return task
             
     def get_task(self, task_id: int) -> Optional[Task]:
         """
@@ -79,14 +80,13 @@ class TaskService:
         Returns:
             Optional[Task]: Task object if found, None otherwise
         """
-        with sqlite3.connect(self.db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
-            row = cursor.fetchone()
-            
-            if row:
-                return self._row_to_task(row)
-            return None
+        cursor = self._conn.cursor()
+        cursor.execute("SELECT * FROM tasks WHERE id = ?", (task_id,))
+        row = cursor.fetchone()
+
+        if row:
+            return self._row_to_task(row)
+        return None
             
     def update_task_status(self, task_id: int, new_status: TaskStatus) -> Optional[Task]:
         """
@@ -105,12 +105,12 @@ class TaskService:
             
         task.update_status(new_status)
         
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("""
-                UPDATE tasks
-                SET status = ?, updated_at = ?
-                WHERE id = ?
-            """, (new_status.value, task.updated_at.isoformat(), task_id))
+        self._conn.execute("""
+            UPDATE tasks
+            SET status = ?, updated_at = ?
+            WHERE id = ?
+        """, (new_status.value, task.updated_at.isoformat(), task_id))
+        self._conn.commit()
             
         logger.info(f"Updated task {task_id} status to {new_status.value}")
         return task
@@ -127,3 +127,9 @@ class TaskService:
         task.created_at = datetime.fromisoformat(row[5])
         task.updated_at = datetime.fromisoformat(row[6])
         return task
+
+    def close(self) -> None:
+        """Close the database connection explicitly."""
+        if not self._closed:
+            self._conn.close()
+            self._closed = True

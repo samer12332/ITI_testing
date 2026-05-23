@@ -14,27 +14,34 @@ class BankService:
         """Initializes the BankService.  Loads accounts from data_source."""
         self.data_source = data_source or config.get('data_file', 'accounts.json')
         self.accounts: Dict[str, Account] = {}
+        self._loaded_once = False
         self.load_accounts()
 
 
-    def load_accounts(self) -> None:
+    def load_accounts(self, force_reload: bool = False) -> None:
         """Loads accounts from the JSON file."""
+        if self._loaded_once and not force_reload:
+            return
         try:
             with open(self.data_source, "r") as f:
                 accounts_data = json.load(f)
                 for acc_num, acc_data in accounts_data.items():
                     self.accounts[acc_num] = Account.from_dict(acc_data)
             logger.info("Accounts loaded from file.")
+            self._loaded_once = True
 
         except FileNotFoundError:
             logger.warning(f"Data source file '{self.data_source}' not found.  Starting with empty account list.")
             self.accounts = {}
+            self._loaded_once = True
         except json.JSONDecodeError:
             logger.error(f"Error decoding JSON in '{self.data_source}'. Starting with empty account list.")
             self.accounts = {}
+            self._loaded_once = True
         except Exception as e:
             logger.exception(f"An unexpected error occurred while loading accounts: {e}")
             self.accounts = {}
+            self._loaded_once = True
 
 
 

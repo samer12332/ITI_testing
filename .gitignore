@@ -1,0 +1,30 @@
+# Markdown files
+*.md
+
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache/compiled files
+__pycache__/
+*.py[cod]
+
+# Test and coverage artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local databases and runtime data
+*.db
+*.sqlite
+*.sqlite3
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+
+# Project logs
+logs/
+*/logs/
